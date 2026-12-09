@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>As-Sunnah Skill Development Institute — Vector Logo</title>
+  <defs>
+    <!-- Upper Teal-Emerald Ribbon Main Gradient -->
+    <linearGradient id="UpperRibbonGrad" x1="22%" y1="46%" x2="80%" y2="16%">
+      <stop offset="0%" stop-color="#028A62"/>
+      <stop offset="44%" stop-color="#03AE6D"/>
+      <stop offset="100%" stop-color="#05C96B"/>
+    </linearGradient>
+
+    <!-- Upper Inner Curl 3D Shadow Gradient -->
+    <linearGradient id="UpperFoldGrad" x1="31%" y1="54%" x2="46%" y2="48%">
+      <stop offset="0%" stop-color="#01533A"/>
+      <stop offset="46%" stop-color="#02815A"/>
+      <stop offset="86%" stop-color="#03A96B"/>
+      <stop offset="100%" stop-color="#04B86E"/>
+    </linearGradient>
+
+    <!-- Lower Lime-Green Ribbon Main Gradient -->
+    <linearGradient id="LowerRibbonGrad" x1="25%" y1="88%" x2="78%" y2="55%">
+      <stop offset="0%" stop-color="#58CB08"/>
+      <stop offset="48%" stop-color="#7EE80A"/>
+      <stop offset="100%" stop-color="#8DF00A"/>
+    </linearGradient>
+
+    <!-- Lower Inner Flap Shadow Gradient (blends seamlessly into right shoulder) -->
+    <linearGradient id="LowerFoldGrad" x1="60%" y1="58%" x2="79%" y2="53%">
+      <stop offset="0%" stop-color="#0A9803"/>
+      <stop offset="52%" stop-color="#4BD105"/>
+      <stop offset="100%" stop-color="#8AEB09"/>
+    </linearGradient>
+
+    <clipPath id="ClipUpperRibbon">
+      <path d="M 804 72 C 805 140 805 215 804 252 C 803 316 742 356 648 379 C 562 399 472 414 415 426 L 495 503 L 358 634 C 282 608 225 538 226 458 C 227 355 292 272 410 236 C 538 199 710 198 804 72 Z"/>
+    </clipPath>
+    <clipPath id="ClipLowerRibbon">
+      <path d="M 694 381 C 776 420 830 492 828 576 C 826 672 764 744 648 776 C 518 810 342 806 251 932 C 250 865 250 792 251 756 C 253 704 295 668 378 625 C 446 591 495 566 536 546 L 613 622 L 694 381 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Layer 1: Upper Teal-Emerald Ribbon -->
+  <g id="Layer_Upper_Ribbon">
+    <path id="Upper_Ribbon_Base"
+      d="M 804 72 C 805 140 805 215 804 252 C 803 316 742 356 648 379 C 562 399 472 414 415 426 L 495 503 L 358 634 C 282 608 225 538 226 458 C 227 355 292 272 410 236 C 538 199 710 198 804 72 Z"
+      fill="url(#UpperRibbonGrad)"/>
+    <g clip-path="url(#ClipUpperRibbon)">
+      <path id="Upper_Ribbon_Inner_Curl"
+        d="M 416 424 C 344 452 308 508 318 574 C 325 616 350 634 366 642 L 504 503 L 416 424 Z"
+        fill="url(#UpperFoldGrad)"/>
+    </g>
+  </g>
+
+  <!-- Layer 2: Lower Lime-Green Ribbon -->
+  <g id="Layer_Lower_Ribbon">
+    <path id="Lower_Ribbon_Base"
+      d="M 694 381 C 776 420 830 492 828 576 C 826 672 764 744 648 776 C 518 810 342 806 251 932 C 250 865 250 792 251 756 C 253 704 295 668 378 625 C 446 591 495 566 536 546 L 613 622 L 694 381 Z"
+      fill="url(#LowerRibbonGrad)"/>
+    <g clip-path="url(#ClipLowerRibbon)">
+      <path id="Lower_Ribbon_Inner_Fold"
+        d="M 694 381 L 606 626 C 674 656 768 640 836 566 C 824 480 768 414 694 381 Z"
+        fill="url(#LowerFoldGrad)"/>
+      <path id="Lower_Ribbon_Front_Overlap"
+        d="M 536 546 L 616 604 C 668 640 764 632 834 556 L 842 664 C 775 785 450 804 240 944 L 236 690 C 310 645 442 595 536 546 Z"
+        fill="url(#LowerRibbonGrad)"/>
+    </g>
+  </g>
+</svg>
