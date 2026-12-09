@@ -1,0 +1,19 @@
+# Dependencies & Build Artifacts
+node_modules/
+.next/
+out/
+tsconfig.tsbuildinfo
+
+# Environment & Local Secrets
+.env
+.env*.local
+
+# Local Database Snapshots & User Uploads
+*.db
+*.db-journal
+backups/
+uploads/
+
+# OS & Editor Metadata
+.DS_Store
+*.log

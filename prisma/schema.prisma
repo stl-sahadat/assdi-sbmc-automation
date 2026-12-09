@@ -1,0 +1,1262 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ============================================================================
+// 1. IDENTITY, USERS & ROLE-BASED ACCESS CONTROL (Section 27 & 28)
+// Roles: SUPER_ADMIN | ADMIN | COORDINATOR | TEACHER | RESIDENTIAL_STAFF | STUDENT
+// ============================================================================
+
+model User {
+  id                  String    @id @default(cuid())
+  loginId             String    @unique
+  fullName            String
+  role                String    // SUPER_ADMIN | ADMIN | COORDINATOR | TEACHER | RESIDENTIAL_STAFF | STUDENT
+  email               String?   @unique
+  phone               String?
+  passwordHash        String
+  locale              String    @default("bn")
+  isActive            Boolean   @default(true)
+  mustChangePassword  Boolean   @default(false)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  studentProfile      Student?
+  teacherProfile      TeacherProfile?
+  taughtSessions      ClassSession[]          @relation("SessionTeacher")
+  taughtSchedules     ClassSchedule[]         @relation("ScheduleTeacher")
+  teacherAssignments  TeacherAssignment[]
+  assignedQuestions   StudentQuestion[]       @relation("QuestionTeacher")
+  teacherResponses    TeacherResponse[]
+  questionFollowups   QuestionFollowup[]
+  statusChanges       QuestionStatusHistory[]
+  uploadedMaterials   StudyMaterial[]
+  evaluatedVideos     SpeakingVideoSubmission[]
+  createdNotices      Notice[]
+  noticeAcks          NoticeAcknowledgment[]
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+  importJobs          ImportJob[]
+  exportLogs          ExportLog[]
+  backups             DatabaseBackup[]
+  configChanges       ConfigChangeHistory[]
+  teacherAttendances  TeacherAttendance[]
+  teacherLeaves       TeacherLeave[]
+}
+
+model RolePermission {
+  id          String   @id @default(cuid())
+  role        String
+  module      String
+  canView     Boolean  @default(false)
+  canCreate   Boolean  @default(false)
+  canEdit     Boolean  @default(false)
+  canDelete   Boolean  @default(false)
+  canApprove  Boolean  @default(false)
+  canExport   Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([role, module])
+}
+
+// ============================================================================
+// 2. SBMC COURSE STRUCTURE: BATCHES, LEVELS, SUBJECTS, TOPICS (Sections 4, 6)
+// Strictly scoped to Small Business Management Course (SBMC)
+// ============================================================================
+
+model Course {
+  id             String    @id @default(cuid())
+  code           String    @unique // "SBMC"
+  name           String    // "Small Business Management Course (SBMC)"
+  institution    String    @default("As-Sunnah Skill Development Institute")
+  courseType     String    @default("Three-month residential course")
+  durationMonths Int       @default(3)
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  batches        Batch[]
+  subjects       Subject[]
+}
+
+model Batch {
+  id                  String    @id @default(cuid())
+  courseId            String
+  batchNumber         Int       @unique
+  code                String    @unique // "SBMC-42"
+  name                String
+  cycleLabel          String?   // e.g. "39-41", "42-44"
+  level               String    @default("LEVEL_1") // LEVEL_1 | LEVEL_2
+  campus              String    @default("Kazi Bari Campus, North Badda, Dhaka")
+  capacity            Int       @default(150)
+  startDate           DateTime
+  expectedEndDate     DateTime
+  status              String    @default("ONGOING") // PLANNED | ONGOING | COMPLETED | SUSPENDED | ARCHIVED
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  course              Course                  @relation(fields: [courseId], references: [id])
+  students            Student[]
+  admissions          Admission[]
+  batchTransfersFrom  BatchTransferHistory[]  @relation("TransferFromBatch")
+  batchTransfersTo    BatchTransferHistory[]  @relation("TransferToBatch")
+  teacherAssignments  TeacherAssignment[]
+  schedules           ClassSchedule[]
+  sessions            ClassSession[]
+  routineVersions     RoutineVersion[]
+  examinations        Examination[]
+  assignments         Assignment[]
+  speakingVideos      SpeakingVideoSubmission[]
+  materials           StudyMaterial[]
+  understandings      SubjectUnderstandingRecord[]
+  feedbacks           LearningFeedback[]
+  questions           StudentQuestion[]
+  leaveApplications   LeaveApplication[]
+}
+
+model Subject {
+  id            String    @id @default(cuid())
+  courseId      String
+  code          String    @unique
+  name          String
+  nameBn        String
+  department    String    // Business Operations | Creative | Common
+  audienceType  String    @default("ALL") // ALL | GENERAL | MADRASA
+  level         String    @default("LEVEL_1") // LEVEL_1 | LEVEL_2 | BOTH
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+
+  course              Course                  @relation(fields: [courseId], references: [id])
+  topics              Topic[]
+  teacherAssignments  TeacherAssignment[]
+  schedules           ClassSchedule[]
+  sessions            ClassSession[]
+  examinations        Examination[]
+  assignments         Assignment[]
+  speakingVideos      SpeakingVideoSubmission[]
+  materials           StudyMaterial[]
+  understandings      SubjectUnderstandingRecord[]
+  feedbacks           LearningFeedback[]
+  questions           StudentQuestion[]
+}
+
+model Topic {
+  id                 String   @id @default(cuid())
+  subjectId          String
+  title              String
+  titleBn            String?
+  description        String?
+  learningObjectives String?
+  orderIndex         Int      @default(1)
+  isActive           Boolean  @default(true)
+
+  subject            Subject          @relation(fields: [subjectId], references: [id])
+  sessions           ClassSession[]
+  feedbacks          LearningFeedback[]
+  questions          StudentQuestion[]
+}
+
+// ============================================================================
+// 3. CENTRAL STUDENT PROFILE, ADMISSIONS & DOCUMENTS (Sections 15, 16, 17, 20)
+// ============================================================================
+
+model Student {
+  id                    String    @id @default(cuid())
+  userId                String    @unique
+  studentIdNumber       String    @unique // STD-2026-042-001
+  registrationNo        String    @unique // REG-2026-042-001
+  fatherName            String?
+  batchId               String
+  trackGroup            String    @default("COMMON") // COMMON | CREATIVE_A | CREATIVE_B | BUSINESS
+  level                 String    @default("LEVEL_1") // LEVEL_1 | LEVEL_2 (English Level)
+  educationBackground   String    @default("GENERAL") // GENERAL | ALIYA | QAWMI (Dawah: GENERAL vs ALIYA/QAWMI=Alem)
+  dateOfBirth           DateTime?
+  address               String?
+  bloodGroup            String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  nidNumber             String?
+  birthCertNumber       String?
+  photoUrl              String?
+  isRegistered          Boolean   @default(false)
+  status                String    @default("ACTIVE") // ACTIVE | COMPLETED | SUSPENDED | EXPELLED | WITHDRAWN | INACTIVE
+  statusReason          String?
+  attendanceBlocked     Boolean   @default(false)
+  attendanceBlockReason String?
+  attendanceBlockedAt   DateTime?
+  attendanceBlockedById String?
+  courseCompletedAt     DateTime?
+  courseCompletionNote  String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user                  User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  batch                 Batch                     @relation(fields: [batchId], references: [id])
+  admission             Admission?
+  batchTransfers        BatchTransferHistory[]
+  documents             StudentDocument[]
+  attendances           AttendanceRecord[]
+  feedbacks             LearningFeedback[]
+  understandings        SubjectUnderstandingRecord[]
+  questions             StudentQuestion[]
+  assignmentSubmissions AssignmentSubmission[]
+  speakingVideos        SpeakingVideoSubmission[]
+  examResults           ExamResult[]
+  examAttempts          ExamAttempt[]
+  leaveApplications     LeaveApplication[]
+  catchUpClasses        CatchUpClass[]
+  residentialAssigns    ResidentialAssignment[]
+  residentialAttendances ResidentialAttendance[]
+  incidents             IncidentComplaint[]
+  clearances            ResidentialClearance[]
+}
+
+model Admission {
+  id              String    @id @default(cuid())
+  studentId       String    @unique
+  admissionNumber String    @unique
+  admissionDate   DateTime  @default(now())
+  batchId         String
+  level           String    @default("LEVEL_1")
+  status          String    @default("COMPLETED") // PENDING | COMPLETED | SUSPENDED | CANCELLED
+  missingDocsNote String?
+  remarks         String?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  student         Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch           Batch     @relation(fields: [batchId], references: [id])
+}
+
+model BatchTransferHistory {
+  id            String   @id @default(cuid())
+  studentId     String
+  fromBatchId   String
+  toBatchId     String
+  fromLevel     String
+  toLevel       String
+  reason        String
+  transferredBy String
+  transferredAt DateTime @default(now())
+
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fromBatch     Batch    @relation("TransferFromBatch", fields: [fromBatchId], references: [id])
+  toBatch       Batch    @relation("TransferToBatch", fields: [toBatchId], references: [id])
+}
+
+model StudentDocument {
+  id           String    @id @default(cuid())
+  studentId    String
+  docType      String    // NID | BIRTH_CERT | PHOTO | ACADEMIC_CERT | MEDICAL | OTHER
+  title        String
+  fileUrl      String
+  fileName     String
+  mimeType     String?
+  fileSize     Int       @default(0)
+  version      Int       @default(1)
+  isRequired   Boolean   @default(false)
+  isArchived   Boolean   @default(false)
+  uploadedById String?
+  uploadedAt   DateTime  @default(now())
+
+  student      Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================================
+// 4. TEACHER PROFILES, WORKLOAD, ATTENDANCE & LEAVE (Section 21)
+// ============================================================================
+
+model TeacherProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  teacherCode      String   @unique // TCH-2026-001
+  academicYear     String   @default("2026")
+  designation      String   @default("Instructor")
+  department       String   @default("Business Operations")
+  joiningDate      DateTime @default(now())
+  employmentStatus String   @default("ACTIVE") // ACTIVE | ON_LEAVE | INACTIVE
+  photoUrl         String?
+  address          String?
+  bio              String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TeacherAssignment {
+  id            String   @id @default(cuid())
+  teacherUserId String
+  batchId       String
+  subjectId     String
+  isPrimary     Boolean  @default(true)
+  assignedAt    DateTime @default(now())
+
+  teacherUser   User     @relation(fields: [teacherUserId], references: [id], onDelete: Cascade)
+  batch         Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subject       Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherUserId, batchId, subjectId])
+}
+
+model TeacherAttendance {
+  id            String   @id @default(cuid())
+  teacherUserId String
+  date          DateTime
+  status        String   @default("PRESENT") // PRESENT | ABSENT | LATE | ON_LEAVE
+  checkInTime   String?
+  remarks       String?
+  recordedById  String?
+  createdAt     DateTime @default(now())
+
+  teacherUser   User     @relation(fields: [teacherUserId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherUserId, date])
+}
+
+model TeacherLeave {
+  id               String    @id @default(cuid())
+  teacherUserId    String
+  startDate        DateTime
+  endDate          DateTime
+  reason           String
+  status           String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  substituteUserId String?
+  approvedById     String?
+  reviewedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  teacherUser      User      @relation(fields: [teacherUserId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================================
+// 5. CLASS ROUTINES, CONFLICT DETECTION & DOUBLE APPROVAL (Sections 3.3, 7)
+// ============================================================================
+
+model ClassSchedule {
+  id            String   @id @default(cuid())
+  batchId       String
+  subjectId     String
+  teacherUserId String
+  dayOfWeek     Int      // 0=Sat ... 6=Fri or 0=Sun..6=Sat
+  startTime     String   // "09:00"
+  endTime       String   // "10:30"
+  room          String   @default("Room 101")
+  classType     String   @default("LECTURE") // LECTURE | LAB | WORKSHOP | EVALUATION
+  audience      String   @default("ALL") // ALL | GENERAL | MADRASA
+  instructions  String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  batch         Batch          @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subject       Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacherUser   User           @relation("ScheduleTeacher", fields: [teacherUserId], references: [id])
+  sessions      ClassSession[]
+}
+
+model ClassSession {
+  id               String    @id @default(cuid())
+  batchId          String
+  subjectId        String
+  teacherUserId    String
+  topicId          String?
+  scheduleId       String?
+  sessionDate      DateTime
+  startTime        String
+  endTime          String
+  room             String    @default("Room 101")
+  classType        String    @default("LECTURE")
+  audience         String    @default("ALL")
+  instructions     String?
+  classStatus           String    @default("SCHEDULED") // SCHEDULED | COMPLETED | CANCELLED
+  actualStartedAt       DateTime?
+  actualEndedAt         DateTime?
+  actualDurationMinutes Int?
+  cancelReason          String?
+  // Mandatory Two-Step Approval (Section 3.3 & 7.3)
+  approvalStatus   String    @default("DRAFT") // DRAFT | STEP1_APPROVED | PUBLISHED
+  versionNumber    Int       @default(1)
+  step1ApprovedBy  String?
+  step1ApprovedAt  DateTime?
+  publishedBy      String?
+  publishedAt      DateTime?
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  batch            Batch              @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subject          Subject            @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacherUser      User               @relation("SessionTeacher", fields: [teacherUserId], references: [id])
+  topic            Topic?             @relation(fields: [topicId], references: [id])
+  schedule         ClassSchedule?     @relation(fields: [scheduleId], references: [id])
+  attendances      AttendanceRecord[]
+  qrChallenges     QrChallenge[]
+  feedbacks        LearningFeedback[]
+  questions        StudentQuestion[]
+  materials        StudyMaterial[]
+  catchUpClasses   CatchUpClass[]
+}
+
+model RoutineVersion {
+  id               String   @id @default(cuid())
+  batchId          String
+  versionNumber    Int
+  status           String   // DRAFT | STEP1_APPROVED | PUBLISHED | ARCHIVED
+  changeSummary    String
+  previousSnapshot String?  // JSON string of previous sessions
+  proposedSnapshot String   // JSON string of proposed sessions
+  conflictsFound   String?  // JSON string of detected conflicts
+  changedById      String
+  step1ApprovedBy  String?
+  step1ApprovedAt  DateTime?
+  publishedBy      String?
+  publishedAt      DateTime?
+  createdAt        DateTime @default(now())
+
+  batch            Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================================
+// 6. ATTENDANCE & QR ENGINE (Section 8)
+// ============================================================================
+
+model AttendanceRecord {
+  id            String    @id @default(cuid())
+  classSessionId String
+  studentId     String
+  status        String    @default("PRESENT") // PRESENT | ABSENT | LATE | EXCUSED
+  method        String    @default("MANUAL") // QR | MANUAL | OFFLINE_SYNC
+  markedById    String?
+  markedAt      DateTime  @default(now())
+  remarks       String?
+  updatedAt     DateTime  @updatedAt
+
+  classSession  ClassSession            @relation(fields: [classSessionId], references: [id], onDelete: Cascade)
+  student       Student                 @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  corrections   AttendanceCorrectionLog[]
+
+  @@unique([classSessionId, studentId])
+}
+
+model AttendanceCorrectionLog {
+  id                 String   @id @default(cuid())
+  attendanceRecordId String
+  previousStatus     String
+  newStatus          String
+  reason             String
+  correctedById      String
+  correctedAt        DateTime @default(now())
+
+  attendanceRecord   AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
+}
+
+model QrChallenge {
+  id             String   @id @default(cuid())
+  classSessionId String
+  token          String   @unique
+  expiresAt      DateTime
+  createdById    String
+  createdAt      DateTime @default(now())
+
+  classSession   ClassSession @relation(fields: [classSessionId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================================
+// 7. STUDENT LEARNING FEEDBACK & SUBJECT UNDERSTANDING (Section 9)
+// ============================================================================
+
+model LearningFeedback {
+  id                   String   @id @default(cuid())
+  classSessionId       String
+  studentId            String
+  batchId              String
+  subjectId            String
+  topicId              String?
+  understandingPercent Int      // 0-100
+  needsHelp            Boolean  @default(false)
+  comment              String?
+  submittedAt          DateTime @default(now())
+
+  classSession         ClassSession @relation(fields: [classSessionId], references: [id], onDelete: Cascade)
+  student              Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch                Batch        @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subject              Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  topic                Topic?       @relation(fields: [topicId], references: [id])
+
+  @@unique([classSessionId, studentId])
+}
+
+model SubjectUnderstandingRecord {
+  id                      String   @id @default(cuid())
+  studentId               String
+  batchId                 String
+  subjectId               String
+  level                   String   @default("LEVEL_1")
+  understandingPercentage Int      // 0-100 (Student-Reported Understanding)
+  previousPercentage      Int      @default(0)
+  notes                   String?
+  lastUpdatedAt           DateTime @updatedAt
+  createdAt               DateTime @default(now())
+
+  student                 Student                       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch                   Batch                         @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subject                 Subject                       @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  history                 SubjectUnderstandingHistory[]
+
+  @@unique([studentId, subjectId])
+}
+
+model SubjectUnderstandingHistory {
+  id               String   @id @default(cuid())
+  recordId         String
+  classSessionId   String?
+  previousPercent  Int
+  updatedPercent   Int
+  notes            String?
+  recordedAt       DateTime @default(now())
+
+  record           SubjectUnderstandingRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+}
+
+model StudentQuestion {
+  id                    String    @id @default(cuid())
+  studentId             String
+  batchId               String
+  level                 String    @default("LEVEL_1")
+  subjectId             String
+  classSessionId        String?
+  topicId               String?
+  assignedTeacherId     String?
+  unclearPart           String
+  questionText          String
+  reportedUnderstanding Int?      // Optional 0-100%
+  // Statuses (Section 9.3): DRAFT | SUBMITTED | AWAITING_TEACHER | ANSWERED | FOLLOW_UP_REQUIRED | RESOLVED | REOPENED
+  status                String    @default("SUBMITTED")
+  isOverdue             Boolean   @default(false)
+  firstResponseAt       DateTime?
+  lastResponseAt        DateTime?
+  reminderSentAt        DateTime?
+  resolvedAt            DateTime?
+  studentConfirmed      Boolean   @default(false)
+  adminFollowupNote     String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  student               Student                 @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch                 Batch                   @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subject               Subject                 @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  classSession          ClassSession?           @relation(fields: [classSessionId], references: [id])
+  topic                 Topic?                  @relation(fields: [topicId], references: [id])
+  assignedTeacher       User?                   @relation("QuestionTeacher", fields: [assignedTeacherId], references: [id])
+  responses             TeacherResponse[]
+  followups             QuestionFollowup[]
+  statusHistory         QuestionStatusHistory[]
+}
+
+model TeacherResponse {
+  id                 String   @id @default(cuid())
+  questionId         String
+  teacherUserId      String
+  responseText       String
+  attachedResourceId String?
+  attachedFileUrl    String?
+  attachedFileName   String?
+  responseStatus     String   @default("ANSWERED") // ANSWERED | CLARIFICATION_REQUESTED
+  respondedAt        DateTime @default(now())
+
+  question           StudentQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  teacherUser        User            @relation(fields: [teacherUserId], references: [id])
+}
+
+model QuestionFollowup {
+  id          String   @id @default(cuid())
+  questionId  String
+  senderId    String
+  senderRole  String   // STUDENT | TEACHER | ADMIN | COORDINATOR
+  messageText String
+  createdAt   DateTime @default(now())
+
+  question    StudentQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  sender      User            @relation(fields: [senderId], references: [id])
+}
+
+model QuestionStatusHistory {
+  id          String   @id @default(cuid())
+  questionId  String
+  fromStatus  String?
+  toStatus    String
+  changedById String
+  note        String?
+  changedAt   DateTime @default(now())
+
+  question    StudentQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  changedBy   User            @relation(fields: [changedById], references: [id])
+}
+
+// ============================================================================
+// 8. STUDY MATERIALS, ASSIGNMENTS & SPEAKING VIDEOS (Sections 10, 11)
+// ============================================================================
+
+model StudyMaterial {
+  id           String                 @id @default(cuid())
+  title        String
+  subjectId    String
+  batchId      String?
+  level        String                 @default("LEVEL_1")
+  classSessionId String?
+  fileType     String                 // PDF | DOCX | PPTX | XLSX | IMAGE | LINK
+  fileUrl      String
+  fileName     String
+  mimeType     String?
+  fileSize     Int                    @default(0)
+  version      Int                    @default(1)
+  isArchived   Boolean                @default(false)
+  uploadedById String
+  uploadedAt   DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  subject      Subject                @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  batch        Batch?                 @relation(fields: [batchId], references: [id])
+  classSession ClassSession?          @relation(fields: [classSessionId], references: [id])
+  uploadedBy   User                   @relation(fields: [uploadedById], references: [id])
+  versions     StudyMaterialVersion[]
+}
+
+model StudyMaterialVersion {
+  id             String        @id @default(cuid())
+  materialId     String
+  versionNumber  Int
+  fileUrl        String
+  fileName       String
+  changeNote     String?
+  uploadedById   String
+  createdAt      DateTime      @default(now())
+
+  material       StudyMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+}
+
+model Assignment {
+  id           String                 @id @default(cuid())
+  title        String
+  description  String
+  batchId      String
+  subjectId    String
+  level        String                 @default("LEVEL_1")
+  dueDate      DateTime
+  maxMarks     Int                    @default(100)
+  createdById  String
+  createdAt    DateTime               @default(now())
+
+  batch        Batch                  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subject      Subject                @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  submissions  AssignmentSubmission[]
+}
+
+model AssignmentSubmission {
+  id             String     @id @default(cuid())
+  assignmentId   String
+  studentId      String
+  submissionText String?
+  fileUrl        String?
+  fileName       String?
+  status         String     @default("SUBMITTED") // SUBMITTED | GRADED | REVISION_REQUESTED
+  marksAwarded   Float?
+  teacherRemarks String?
+  submittedAt    DateTime   @default(now())
+  gradedAt       DateTime?
+  gradedById     String?
+
+  assignment     Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student        Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, studentId])
+}
+
+model SpeakingVideoSubmission {
+  id                  String    @id @default(cuid())
+  studentId           String
+  batchId             String
+  subjectId           String
+  level               String    @default("LEVEL_1")
+  title               String
+  topic               String?
+  videoUrl            String?
+  filePath            String?   // Local/object storage path preserving original video quality
+  fileName            String?
+  mimeType            String?
+  fileSizeBytes       Int       @default(0)
+  durationSeconds     Int       @default(0)
+  studentNotes        String?
+  status              String    @default("SUBMITTED") // SUBMITTED | UNDER_REVIEW | EVALUATED | REVISION_REQUESTED
+  revisionCount       Int       @default(0)
+  revisionReason      String?
+  scoreBodyLanguage   Int       @default(0)
+  scorePronunciation  Int       @default(0)
+  scoreVocabulary     Int       @default(0)
+  scoreDelivery       Int       @default(0)
+  totalScore          Int       @default(0)
+  grade               String?
+  teacherFeedback     String?
+  evaluatedById       String?
+  evaluatedAt         DateTime?
+  submittedAt         DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  student             Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch               Batch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subject             Subject   @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  evaluatedBy         User?     @relation(fields: [evaluatedById], references: [id])
+}
+
+// ============================================================================
+// 9. EXAMINATIONS, RESULTS & MANDATORY DOUBLE APPROVAL (Section 12)
+// ============================================================================
+
+model Examination {
+  id                  String         @id @default(cuid())
+  name                String
+  batchId             String
+  level               String         @default("LEVEL_1")
+  subjectId           String
+  examType            String         @default("MIDTERM") // MIDTERM | FINAL | PRACTICAL | VIVA
+  examDate            DateTime
+  startTime           String
+  endTime             String
+  room                String         @default("Hall A")
+  syllabus            String?
+  assessmentMethod    String         @default("Written, Practical & Viva")
+  totalMarks          Int            @default(100)
+  passMarks           Int            @default(50)
+  writtenMaxMarks     Int            @default(60)
+  practicalMaxMarks   Int            @default(25)
+  vivaMaxMarks        Int            @default(15)
+  hasOnlineForm       Boolean        @default(false)
+  formTitle           String?
+  formDescription     String?
+  durationMinutes     Int            @default(60)
+  shuffleQuestions    Boolean        @default(false)
+  targetStudentIds    String?
+  questionPaperStatus String         @default("NONE") // NONE | DRAFT | PENDING_ADMIN_APPROVAL | APPROVED_PUBLISHED | REJECTED
+  questionSubmittedBy String?
+  questionSubmittedAt DateTime?
+  questionApprovedBy  String?
+  questionApprovedAt  DateTime?
+  questionReviewNote  String?
+  createdById         String
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  batch               Batch          @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  subject             Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  results             ExamResult[]
+  questions           ExamQuestion[]
+  attempts            ExamAttempt[]
+}
+
+model ExamQuestion {
+  id                 String      @id @default(cuid())
+  examinationId      String
+  orderIndex         Int         @default(0)
+  sectionTitle       String?
+  sectionDescription String?
+  questionType       String      @default("MCQ") // MCQ | CHECKBOX | SHORT_ANSWER | PARAGRAPH | DROPDOWN | LINEAR_SCALE | MC_GRID | CHECKBOX_GRID | DATE | TIME | FILE_LINK | SECTION_HEADER
+  prompt             String
+  description        String?
+  optionsJson        String?
+  correctAnswerJson  String?
+  points             Float       @default(1)
+  isRequired         Boolean     @default(true)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  examination        Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+}
+
+model ExamAttempt {
+  id                 String      @id @default(cuid())
+  examinationId      String
+  studentId          String
+  answersJson        String
+  questionScoresJson String?
+  autoScore          Float       @default(0)
+  manualScore        Float       @default(0)
+  totalAttemptScore  Float       @default(0)
+  gradingStatus      String      @default("SUBMITTED") // SUBMITTED | TEACHER_GRADED
+  gradedById         String?
+  gradedAt           DateTime?
+  teacherFeedback    String?
+  submittedAt        DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  examination        Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  student            Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([examinationId, studentId])
+}
+
+model ExamResult {
+  id               String              @id @default(cuid())
+  examinationId    String
+  studentId        String
+  attendanceStatus String              @default("PRESENT") // PRESENT | ABSENT | EXCUSED
+  writtenMarks     Float?
+  practicalMarks   Float?
+  vivaMarks        Float?
+  marksObtained    Float?
+  percentage       Float?
+  grade            String?
+  isPassed         Boolean             @default(false)
+  examinerRemarks  String?
+  // Mandatory Two-Step Approval (Section 3.3 & 12.3)
+  approvalStatus   String              @default("DRAFT") // DRAFT | UNDER_REVIEW | APPROVED_FOR_PUBLICATION | PUBLISHED
+  versionNumber    Int                 @default(1)
+  step1ApprovedBy  String?
+  step1ApprovedAt  DateTime?
+  publishedBy      String?
+  publishedAt      DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  examination      Examination         @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  student          Student             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  versions         ExamResultVersion[]
+
+  @@unique([examinationId, studentId])
+}
+
+model ExamResultVersion {
+  id            String     @id @default(cuid())
+  examResultId  String
+  versionNumber Int
+  previousMarks Float?
+  newMarks      Float?
+  previousGrade String?
+  newGrade      String?
+  changeReason  String
+  changedById   String
+  changedAt     DateTime   @default(now())
+
+  examResult    ExamResult @relation(fields: [examResultId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================================
+// 10. LEAVE & CATCH-UP MANAGEMENT (Section 13)
+// ============================================================================
+
+model LeaveApplication {
+  id              String         @id @default(cuid())
+  studentId       String
+  batchId         String
+  leaveType       String         @default("ACADEMIC_AND_RESIDENTIAL") // ACADEMIC | RESIDENTIAL | ACADEMIC_AND_RESIDENTIAL
+  startDate       DateTime
+  endDate         DateTime
+  expectedReturn  DateTime?
+  actualReturn    DateTime?
+  reason          String
+  status          String         @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewedById    String?
+  reviewNote      String?
+  reviewedAt      DateTime?
+  createdAt       DateTime       @default(now())
+
+  student         Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch           Batch          @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  catchUpClasses  CatchUpClass[]
+}
+
+model CatchUpClass {
+  id                 String            @id @default(cuid())
+  studentId          String
+  leaveApplicationId String?
+  missedSessionId    String?
+  scheduledDate      DateTime
+  activityTitle      String
+  notes              String?
+  status             String            @default("PENDING") // PENDING | COMPLETED | CANCELLED
+  completedAt        DateTime?
+  assignedById       String
+  createdAt          DateTime          @default(now())
+
+  student            Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  leaveApplication   LeaveApplication? @relation(fields: [leaveApplicationId], references: [id])
+  missedSession      ClassSession?     @relation(fields: [missedSessionId], references: [id])
+}
+
+// ============================================================================
+// 11. RESIDENTIAL MANAGEMENT (Section 18)
+// Buildings, Floors, Rooms, Seats, Transfers, Attendance, Incidents, Maintenance, Optional Clearance
+// ============================================================================
+
+model ResidentialBuilding {
+  id          String             @id @default(cuid())
+  name        String             @unique
+  code        String             @unique
+  campus      String             @default("Kazi Bari Campus, North Badda, Dhaka")
+  totalFloors Int                @default(4)
+  wardenName  String?
+  createdAt   DateTime           @default(now())
+
+  floors      ResidentialFloor[]
+  maintenance MaintenanceRequest[]
+}
+
+model ResidentialFloor {
+  id          String              @id @default(cuid())
+  buildingId  String
+  floorNumber Int
+  name        String
+
+  building    ResidentialBuilding @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  rooms       ResidentialRoom[]
+
+  @@unique([buildingId, floorNumber])
+}
+
+model ResidentialRoom {
+  id          String                @id @default(cuid())
+  floorId     String
+  roomNumber  String
+  capacity    Int                   @default(4)
+  status      String                @default("ACTIVE") // ACTIVE | MAINTENANCE | FULL
+
+  floor       ResidentialFloor      @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  seats       ResidentialSeat[]
+  maintenance MaintenanceRequest[]
+
+  @@unique([floorId, roomNumber])
+}
+
+model ResidentialSeat {
+  id          String                  @id @default(cuid())
+  roomId      String
+  seatNumber  String
+  status      String                  @default("AVAILABLE") // AVAILABLE | ASSIGNED | UNUSABLE | MAINTENANCE
+
+  room        ResidentialRoom         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  assignments ResidentialAssignment[]
+
+  @@unique([roomId, seatNumber])
+}
+
+model ResidentialAssignment {
+  id         String          @id @default(cuid())
+  studentId  String
+  seatId     String
+  isActive   Boolean         @default(true)
+  assignedAt DateTime        @default(now())
+  vacatedAt  DateTime?
+  assignedBy String?
+
+  student    Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  seat       ResidentialSeat @relation(fields: [seatId], references: [id], onDelete: Cascade)
+}
+
+model ResidentialTransferHistory {
+  id            String   @id @default(cuid())
+  studentId     String
+  fromSeatId    String?
+  toSeatId      String
+  reason        String
+  transferredBy String
+  transferredAt DateTime @default(now())
+}
+
+model ResidentialAttendance {
+  id           String   @id @default(cuid())
+  studentId    String
+  date         DateTime
+  sessionType  String   @default("NIGHT_ROLL_CALL") // MORNING | NIGHT_ROLL_CALL
+  status       String   @default("PRESENT") // PRESENT | ABSENT | ON_APPROVED_LEAVE | LATE_RETURN
+  remarks      String?
+  recordedById String
+  recordedAt   DateTime @default(now())
+
+  student      Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, date, sessionType])
+}
+
+model IncidentComplaint {
+  id            String    @id @default(cuid())
+  studentId     String?
+  title         String
+  category      String    @default("DISCIPLINARY") // COMPLAINT | INCIDENT | DISCIPLINARY
+  description   String
+  isVerified    Boolean   @default(false) // Never present unverified allegation as fact (Section 18.3)
+  status        String    @default("PENDING") // PENDING | UNDER_REVIEW | RESOLVED
+  responsibleId String?
+  nextSteps     String?
+  resolution    String?
+  reportedById  String
+  reportedAt    DateTime  @default(now())
+  resolvedAt    DateTime?
+
+  student       Student?  @relation(fields: [studentId], references: [id])
+}
+
+model MaintenanceRequest {
+  id            String               @id @default(cuid())
+  buildingId    String?
+  roomId        String?
+  title         String
+  description   String
+  priority      String               @default("NORMAL") // LOW | NORMAL | HIGH | URGENT
+  status        String               @default("PENDING") // PENDING | IN_PROGRESS | COMPLETED
+  responsible   String?
+  attachmentUrl String?
+  reportedById  String
+  reportedAt    DateTime             @default(now())
+  resolvedAt    DateTime?
+
+  building      ResidentialBuilding? @relation(fields: [buildingId], references: [id])
+  room          ResidentialRoom?     @relation(fields: [roomId], references: [id])
+}
+
+model ResidentialClearance {
+  id                 String    @id @default(cuid())
+  studentId          String    @unique
+  roomVacated        Boolean   @default(false)
+  itemsReturned      Boolean   @default(false)
+  noMaintenanceIssue Boolean   @default(false)
+  officerConfirmed   Boolean   @default(false)
+  confirmedById      String?
+  confirmedAt        DateTime?
+  remarks            String?
+  updatedAt          DateTime  @updatedAt
+
+  student            Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================================
+// 12. FILE AUTOMATION, IMPORTS & EXPORTS (Sections 19, 22)
+// ============================================================================
+
+model FileUpload {
+  id             String      @id @default(cuid())
+  originalName   String
+  storedPath     String
+  fileType       String      // XLSX | XLS | CSV | PDF | DOCX | PPTX | IMAGE
+  mimeType       String
+  fileSize       Int
+  detectedModule String?     // STUDENTS | ATTENDANCE | ROUTINES | RESULTS | TEACHERS | RESIDENTIAL
+  extractedJson  String?     // Extracted rows/columns/OCR text JSON
+  uploadedById   String
+  uploadedAt     DateTime    @default(now())
+
+  importJobs     ImportJob[]
+}
+
+model ImportJob {
+  id             String      @id @default(cuid())
+  fileUploadId   String?
+  filename       String
+  targetModule   String      // STUDENTS | ATTENDANCE | ROUTINES | RESULTS
+  mode           String      // CONVERT_ONLY | CONVERT_AND_IMPORT
+  status         String      @default("PREVIEW") // PREVIEW | COMPLETED | FAILED | ROLLED_BACK
+  totalRows      Int         @default(0)
+  insertedCount  Int         @default(0)
+  updatedCount   Int         @default(0)
+  duplicateCount Int         @default(0)
+  errorCount     Int         @default(0)
+  mappingJson    String?
+  previewJson    String?
+  rollbackJson   String?     // Snapshot for safe undo/rollback
+  createdById    String
+  createdAt      DateTime    @default(now())
+
+  fileUpload     FileUpload? @relation(fields: [fileUploadId], references: [id])
+  createdBy      User        @relation(fields: [createdById], references: [id])
+  logs           ImportLog[]
+}
+
+model ImportLog {
+  id          String    @id @default(cuid())
+  importJobId String
+  rowNumber   Int
+  level       String    // INFO | WARNING | ERROR | DUPLICATE
+  identifier  String?
+  message     String
+  createdAt   DateTime  @default(now())
+
+  importJob   ImportJob @relation(fields: [importJobId], references: [id], onDelete: Cascade)
+}
+
+model ExportLog {
+  id           String   @id @default(cuid())
+  userId       String
+  exportType   String   // STUDENT_FULL | STUDENT_SELECTIVE | BATCH_BULK | REPORT | TEACHER_DIRECTORY
+  format       String   // XLSX | CSV | PDF | DOCX | ZIP | PNG
+  targetRef    String?  // Student ID or Batch ID or Report Name
+  sections     String?  // Comma-separated selected sections
+  status       String   @default("SUCCESS") // SUCCESS | FAILED
+  errorMessage String?
+  createdAt    DateTime @default(now())
+
+  user         User     @relation(fields: [userId], references: [id])
+}
+
+// ============================================================================
+// 13. BREAKING-NEWS BANNER, NOTICES & EMAIL AUTOMATION (Sections 24, 25)
+// ============================================================================
+
+model Notice {
+  id               String                 @id @default(cuid())
+  title            String
+  summary          String?
+  content          String
+  label            String                 @default("IMPORTANT NOTICE") // IMPORTANT NOTICE | URGENT ANNOUNCEMENT | BREAKING NEWS
+  priority         String                 @default("NORMAL") // CRITICAL | HIGH | NORMAL | INFORMATIONAL
+  showInBanner     Boolean                @default(false)
+  requireAck       Boolean                @default(false)
+  keepInArchive    Boolean                @default(true)
+  status           String                 @default("PUBLISHED") // DRAFT | SCHEDULED | PUBLISHED | EXPIRED | ARCHIVED
+  targetAudience   String                 @default("ALL") // ALL | BATCH | LEVEL | SELECTED_STUDENTS | SELECTED_TEACHERS | TEACHERS | RESIDENTIAL_STAFF | ADMINS
+  targetBatchId    String?
+  targetLevel      String?
+  targetStudentIds String?                // Comma-separated Student IDs
+  targetTeacherIds String?                // Comma-separated Teacher User IDs
+  publishAt        DateTime               @default(now())
+  expiresAt        DateTime?
+  createdById      String
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  createdBy        User                   @relation(fields: [createdById], references: [id])
+  acknowledgments  NoticeAcknowledgment[]
+}
+
+model NoticeAcknowledgment {
+  id             String   @id @default(cuid())
+  noticeId       String
+  userId         String
+  acknowledgedAt DateTime @default(now())
+
+  notice         Notice   @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([noticeId, userId])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String    @default("SYSTEM") // NOTICE | QUESTION_REPLY | OVERDUE_ALERT | RESULT_PUBLISHED | ROUTINE_PUBLISHED | SYSTEM
+  title     String
+  body      String
+  linkUrl   String?
+  isRead    Boolean   @default(false)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model EmailLog {
+  id             String    @id @default(cuid())
+  recipientEmail String
+  recipientName  String?
+  subject        String
+  bodyPreview    String
+  triggerType    String    // NOTICE | RESULT_PUBLISHED | ROUTINE_PUBLISHED | QUESTION_ALERT | OVERDUE_REMINDER
+  status         String    @default("SENT") // QUEUED | SENT | DELIVERED | FAILED | READ
+  errorMessage   String?
+  sentAt         DateTime  @default(now())
+}
+
+// ============================================================================
+// 14. FEATURE/FIELD MANAGEMENT, SETTINGS, AUDIT & BACKUP (Sections 23, 29)
+// ============================================================================
+
+model FeatureConfiguration {
+  id          String   @id @default(cuid())
+  featureKey  String   @unique // e.g., RESIDENTIAL_CLEARANCE, EMERGENCY_CONTACT, BREAKING_BANNER, LEAVE_CATCHUP, SPEAKING_VIDEOS
+  name        String
+  nameBn      String
+  description String?
+  isEnabled   Boolean  @default(true)
+  category    String   @default("MODULE") // MODULE | FIELD | MENU
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+model CustomField {
+  id           String             @id @default(cuid())
+  entityType   String             // STUDENT | BATCH | TEACHER | RESIDENTIAL
+  fieldKey     String             @unique
+  labelEn      String
+  labelBn      String
+  fieldType    String             @default("TEXT") // TEXT | NUMBER | DATE | SELECT | BOOLEAN
+  optionsJson  String?
+  isRequired   Boolean            @default(false)
+  isVisible    Boolean            @default(true)
+  createdById  String?
+  createdAt    DateTime           @default(now())
+
+  values       CustomFieldValue[]
+}
+
+model CustomFieldValue {
+  id            String      @id @default(cuid())
+  customFieldId String
+  entityId      String
+  value         String
+  updatedAt     DateTime    @updatedAt
+
+  customField   CustomField @relation(fields: [customFieldId], references: [id], onDelete: Cascade)
+
+  @@unique([customFieldId, entityId])
+}
+
+model ConfigChangeHistory {
+  id          String   @id @default(cuid())
+  configType  String   // FEATURE | CUSTOM_FIELD | MENU | SYSTEM_SETTING
+  configKey   String
+  previousVal String?
+  newVal      String
+  changedById String
+  changedAt   DateTime @default(now())
+
+  changedBy   User     @relation(fields: [changedById], references: [id])
+}
+
+model SystemSetting {
+  key         String   @id
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  action      String
+  entityName  String
+  entityId    String?
+  oldValues   String?
+  newValues   String?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  actorUser   User?    @relation(fields: [actorUserId], references: [id])
+}
+
+model DatabaseBackup {
+  id           String   @id @default(cuid())
+  filename     String
+  filePath     String
+  fileSize     Int
+  status       String   @default("COMPLETED") // COMPLETED | RESTORED | FAILED
+  note         String?
+  createdById  String
+  createdAt    DateTime @default(now())
+
+  createdBy    User     @relation(fields: [createdById], references: [id])
+}
