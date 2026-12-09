@@ -16,7 +16,7 @@ import {
   inferCycleLabel,
 } from '@/lib/group-labels';
 import { logAudit } from '@/lib/audit';
-import fs from 'fs/promises';
+import { readStoredFile } from '@/lib/file-store';
 import path from 'path';
 
 function sanitizeZipSegment(val: string): string {
@@ -52,24 +52,22 @@ async function collectStudentMediaZipEntries(
   };
 
   for (const doc of student.documents || []) {
-    try {
-      const buf = await fs.readFile(doc.fileUrl);
+    const buf = await readStoredFile(doc.fileUrl);
+    if (buf) {
       const docName = `${sanitizeZipSegment(doc.docType)}_${sanitizeZipSegment(doc.fileName)}`;
       pushUnique(`${rootPrefix}/documents/${docName}`, buf);
-    } catch {
-      // Skip missing file on disk while keeping export reliable
     }
   }
 
   const driveLinks: string[] = [];
   for (const vid of student.speakingVideos || []) {
     if (vid.filePath) {
-      try {
-        const buf = await fs.readFile(vid.filePath);
+      const buf = await readStoredFile(vid.filePath);
+      if (buf) {
         const vidName = sanitizeZipSegment(vid.fileName || `${vid.title}.mp4`);
         pushUnique(`${rootPrefix}/videos/${vidName}`, buf);
-      } catch {
-        if (vid.videoUrl) driveLinks.push(`${vid.title}: ${vid.videoUrl}`);
+      } else if (vid.videoUrl) {
+        driveLinks.push(`${vid.title}: ${vid.videoUrl}`);
       }
     } else if (vid.videoUrl) {
       driveLinks.push(`${vid.title}: ${vid.videoUrl}`);

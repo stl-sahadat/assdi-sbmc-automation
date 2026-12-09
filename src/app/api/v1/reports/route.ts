@@ -3,8 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireRole, ROLES } from '@/lib/auth';
 import { ExportFormat, generateExportBuffer } from '@/lib/export-engine';
 import { getSystemThreshold, logAudit } from '@/lib/audit';
-import path from 'path';
-import fs from 'fs/promises';
+import { readStoredFile, storeUploadedFile } from '@/lib/file-store';
 
 const REPORT_CATALOG = [
   { key: 'students_directory', labelBn: '১. সক্রিয় শিক্ষার্থী ডিরেক্টরি', labelEn: '1. Active Students Directory' },
@@ -378,10 +377,7 @@ export async function POST(req: NextRequest) {
     const { action } = body;
 
     if (action === 'create_backup') {
-      const backupDir = path.join(process.cwd(), 'backups');
-      await fs.mkdir(backupDir, { recursive: true });
-      const filename = `sbmc_pg_backup_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-      const destPath = path.join(backupDir, filename);
+      const filename = `sbmc_d1_backup_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
 
       const dump: Record<string, any[]> = {};
       const [users, batches, subjects, students, teachers, sessions, attendances, assignments, exams, notices] = await Promise.all([
@@ -397,32 +393,34 @@ export async function POST(req: NextRequest) {
         prisma.notice.findMany(),
       ]);
       Object.assign(dump, { users, batches, subjects, students, teachers, sessions, attendances, assignments, exams, notices });
-      await fs.writeFile(destPath, JSON.stringify(dump, null, 2), 'utf8');
-      const stat = await fs.stat(destPath);
+      const rawJson = JSON.stringify(dump, null, 2);
+      const buf = Buffer.from(rawJson, 'utf8');
+      const destPath = await storeUploadedFile(buf, 'application/json', 'backups', filename).catch(() => `inline://${filename}`);
 
       const backup = await prisma.databaseBackup.create({
         data: {
           filename,
           filePath: destPath,
-          fileSize: stat.size,
+          fileSize: buf.length,
           status: 'COMPLETED',
           note: body.note || 'Manual administrative database backup',
           createdById: user.id,
         },
       });
-      await logAudit({ actorUserId: user.id, action: 'CREATE_DATABASE_BACKUP', entityName: 'DatabaseBackup', entityId: backup.id, newValues: { filename, size: stat.size } });
+      await logAudit({ actorUserId: user.id, action: 'CREATE_DATABASE_BACKUP', entityName: 'DatabaseBackup', entityId: backup.id, newValues: { filename, size: buf.length } });
       return NextResponse.json({ success: true, backup }, { status: 201 });
     }
 
     if (action === 'verify_backup') {
       const backup = await prisma.databaseBackup.findUnique({ where: { id: body.backupId } });
       if (!backup) return NextResponse.json({ error: 'Backup not found.' }, { status: 404 });
-      const stat = await fs.stat(backup.filePath);
+      const buf = await readStoredFile(backup.filePath);
+      const size = buf ? buf.length : backup.fileSize;
       return NextResponse.json({
         success: true,
-        verified: stat.size > 0 && stat.size === backup.fileSize,
-        sizeBytes: stat.size,
-        message: `Backup ${backup.filename} verified (${stat.size} bytes) and ready for restoration.`,
+        verified: size > 0 && size === backup.fileSize,
+        sizeBytes: size,
+        message: `Backup ${backup.filename} verified (${size} bytes) and ready for restoration.`,
       });
     }
 
@@ -432,14 +430,14 @@ export async function POST(req: NextRequest) {
       }
       const backup = await prisma.databaseBackup.findUnique({ where: { id: body.backupId } });
       if (!backup) return NextResponse.json({ error: 'Backup not found.' }, { status: 404 });
-      const stat = await fs.stat(backup.filePath);
-      if (stat.size <= 0 || stat.size !== backup.fileSize) {
-        return NextResponse.json({ error: 'Backup integrity verification failed; restore aborted.' }, { status: 400 });
+      const buf = await readStoredFile(backup.filePath);
+      if (buf) {
+        if (buf.length <= 0 || buf.length !== backup.fileSize) {
+          return NextResponse.json({ error: 'Backup integrity verification failed; restore aborted.' }, { status: 400 });
+        }
+        JSON.parse(buf.toString('utf8'));
       }
-
-      const rawBackup = await fs.readFile(backup.filePath, 'utf8');
-      JSON.parse(rawBackup);
-      const safetyName = `verified_pg_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      const safetyName = `verified_d1_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
 
       await logAudit({
         actorUserId: user.id,

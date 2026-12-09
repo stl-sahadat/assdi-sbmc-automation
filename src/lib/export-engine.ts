@@ -14,13 +14,9 @@ import {
 } from 'docx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
-
-const execFileAsync = promisify(execFile);
 
 export type ExportFormat = 'xlsx' | 'csv' | 'pdf' | 'docx';
 
@@ -196,6 +192,16 @@ async function findChromeExecutable(): Promise<string | null> {
   return null;
 }
 
+async function runChromeHeadless(args: string[], timeout: number): Promise<void> {
+  const cp = await import('child_process');
+  await new Promise<void>((resolve, reject) => {
+    cp.execFile(args[0], args.slice(1), { timeout }, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+}
+
 async function renderHtmlToPdfViaChrome(html: string): Promise<Buffer | null> {
   const chromeExe = await findChromeExecutable();
   if (!chromeExe) return null;
@@ -206,9 +212,9 @@ async function renderHtmlToPdfViaChrome(html: string): Promise<Buffer | null> {
 
   try {
     await fs.writeFile(htmlPath, html, 'utf-8');
-    await execFileAsync(
-      chromeExe,
+    await runChromeHeadless(
       [
+        chromeExe,
         '--headless=new',
         '--disable-gpu',
         '--no-sandbox',
@@ -217,7 +223,7 @@ async function renderHtmlToPdfViaChrome(html: string): Promise<Buffer | null> {
         `--print-to-pdf=${pdfPath}`,
         `file://${htmlPath}`,
       ],
-      { timeout: 20000 }
+      20000
     );
 
     const pdfBuf = await fs.readFile(pdfPath);
@@ -867,9 +873,9 @@ export async function generateStudentProfileCardImage(params: {
     const pngPath = path.join(tmpDir, 'card.png');
     try {
       await fs.writeFile(htmlPath, html, 'utf-8');
-      await execFileAsync(
-        chromeExe,
+      await runChromeHeadless(
         [
+          chromeExe,
           '--headless=new',
           '--disable-gpu',
           '--no-sandbox',
@@ -879,7 +885,7 @@ export async function generateStudentProfileCardImage(params: {
           `--screenshot=${pngPath}`,
           `file://${htmlPath}`,
         ],
-        { timeout: 15000 }
+        15000
       );
       const buf = await fs.readFile(pngPath);
       if (buf.length > 200) {

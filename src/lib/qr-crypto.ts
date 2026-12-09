@@ -1,6 +1,13 @@
 import crypto from 'crypto';
+import { env as cfEnv } from 'cloudflare:workers';
 
-const QR_SECRET = process.env.QR_HMAC_SECRET || 'assdi-sbmc-qr-hmac-secret-2026';
+function getQrSecret(): string {
+  return (
+    (cfEnv as unknown as { QR_HMAC_SECRET?: string })?.QR_HMAC_SECRET ||
+    process.env.QR_HMAC_SECRET ||
+    'assdi-sbmc-qr-hmac-secret-2026'
+  );
+}
 
 /**
  * Generates a cryptographically unique, non-repeating QR token for a single class check-in window.
@@ -18,7 +25,7 @@ export function generateUniqueQrToken(sessionId: string, durationSeconds = 45): 
   const expiresAtSec = nowSec + safeDuration;
   const nonce = crypto.randomBytes(8).toString('hex');
   const payload = `${sessionId}:${nonce}:${expiresAtSec}`;
-  const sig = crypto.createHmac('sha256', QR_SECRET).update(payload).digest('hex').slice(0, 24);
+  const sig = crypto.createHmac('sha256', getQrSecret()).update(payload).digest('hex').slice(0, 24);
   return {
     token: `SBMC1.${sessionId}.${nonce}.${expiresAtSec}.${sig}`,
     nonce,
@@ -39,7 +46,7 @@ export function generateRotatingQrToken(sessionId: string, windowSeconds = 45): 
   const slot = Math.floor(nowSec / safeWindow);
   const expiresInSeconds = safeWindow - (nowSec % safeWindow);
   const payload = `${sessionId}:${slot}:${safeWindow}`;
-  const sig = crypto.createHmac('sha256', QR_SECRET).update(payload).digest('hex').slice(0, 24);
+  const sig = crypto.createHmac('sha256', getQrSecret()).update(payload).digest('hex').slice(0, 24);
   return {
     token: `SBMC.${sessionId}.${slot}.${safeWindow}.${sig}`,
     expiresInSeconds,
@@ -70,7 +77,7 @@ export function verifyRotatingQrToken(
       return { valid: false, reason: 'এই কিউআর কোডের মেয়াদ শেষ হয়ে গেছে। নতুন কিউআর কোড স্ক্যান করুন।' };
     }
     const payload = `${sessionId}:${nonce}:${expiresAtSec}`;
-    const expectedSig = crypto.createHmac('sha256', QR_SECRET).update(payload).digest('hex').slice(0, 24);
+    const expectedSig = crypto.createHmac('sha256', getQrSecret()).update(payload).digest('hex').slice(0, 24);
     if (sig !== expectedSig) {
       return { valid: false, reason: 'Cryptographic signature mismatch.' };
     }
@@ -101,7 +108,7 @@ export function verifyRotatingQrToken(
 
   const payload = parts.length === 5 ? `${sessionId}:${slot}:${windowSeconds}` : `${sessionId}:${slot}`;
   const expectedSig = crypto
-    .createHmac('sha256', QR_SECRET)
+    .createHmac('sha256', getQrSecret())
     .update(payload)
     .digest('hex')
     .slice(0, 24);

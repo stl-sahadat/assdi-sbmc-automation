@@ -2,6 +2,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
+import { env as cfEnv } from 'cloudflare:workers';
 import { prisma } from './prisma';
 
 export const ROLES = {
@@ -24,9 +25,13 @@ export const ROLE_HOME_MAP: Record<RoleType, string> = {
   STUDENT: '/student',
 };
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'assdi-sbmc-super-secret-dev-key-change-in-production-2026'
-);
+function getJwtSecretBytes(): Uint8Array {
+  const secret =
+    (cfEnv as unknown as { JWT_SECRET?: string })?.JWT_SECRET ||
+    process.env.JWT_SECRET ||
+    'assdi-sbmc-super-secret-dev-key-change-in-production-2026';
+  return new TextEncoder().encode(secret);
+}
 
 export const AUTH_COOKIE_NAME = 'sbmc_auth_token';
 
@@ -50,12 +55,12 @@ export async function signToken(payload: SessionPayload): Promise<string> {
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('7d')
-    .sign(JWT_SECRET);
+    .sign(getJwtSecretBytes());
 }
 
 export async function verifyToken(token: string): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getJwtSecretBytes());
     if (!payload.userId || !payload.role) return null;
     return {
       userId: String(payload.userId),

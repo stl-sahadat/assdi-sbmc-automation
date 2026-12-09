@@ -4,8 +4,7 @@ import { requireRole, ROLES } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 import { inferCycleLabel, inferRollBatchNumber } from '@/lib/group-labels';
 import { ensureDefaultSbmcSubject } from '@/lib/batch-helpers';
-import path from 'path';
-import fs from 'fs/promises';
+import { readStoredFile, storeUploadedFile } from '@/lib/file-store';
 
 export async function GET(req: NextRequest) {
   const { user, error } = await requireRole(req, [
@@ -28,19 +27,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'No uploaded video file attached (external link submission).' }, { status: 404 });
     }
 
-    try {
-      // Stream original uploaded file preserving 100% original video quality (Section 11)
-      const fileBuf = await fs.readFile(sub.filePath);
-      return new NextResponse(new Uint8Array(fileBuf), {
-        headers: {
-          'Content-Type': sub.mimeType || 'video/mp4',
-          'Content-Disposition': `attachment; filename="${sub.fileName || 'speaking_video.mp4'}"`,
-          'Content-Length': String(fileBuf.length),
-        },
-      });
-    } catch {
+    const fileBuf = await readStoredFile(sub.filePath);
+    if (!fileBuf) {
       return NextResponse.json({ error: 'Stored video file could not be read.' }, { status: 404 });
     }
+    return new NextResponse(new Uint8Array(fileBuf), {
+      headers: {
+        'Content-Type': sub.mimeType || 'video/mp4',
+        'Content-Disposition': `attachment; filename="${sub.fileName || 'speaking_video.mp4'}"`,
+        'Content-Length': String(fileBuf.length),
+      },
+    });
   }
 
   const sp = req.nextUrl.searchParams;
@@ -248,13 +245,10 @@ export async function POST(req: NextRequest) {
 
       if (file && file.size > 0) {
         const buffer = Buffer.from(await file.arrayBuffer());
-        const dir = path.join(process.cwd(), 'uploads', 'videos');
-        await fs.mkdir(dir, { recursive: true });
         fileName = file.name;
         mimeType = file.type || 'video/mp4';
         fileSizeBytes = buffer.length;
-        filePath = path.join(dir, `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`);
-        await fs.writeFile(filePath, buffer);
+        filePath = await storeUploadedFile(buffer, mimeType, 'videos', file.name);
       }
 
       const submission = await prisma.speakingVideoSubmission.create({

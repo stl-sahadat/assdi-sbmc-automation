@@ -3,8 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireRole, ROLES } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 import { formatMissingDocsSummary, REQUIRED_DOC_KEYS, STUDENT_DOC_TYPES } from '@/lib/student-documents';
-import path from 'path';
-import fs from 'fs/promises';
+import { readStoredFile, storeUploadedFile } from '@/lib/file-store';
 
 const STAFF_WRITE = [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.COORDINATOR];
 const READ_ROLES = [...STAFF_WRITE, ROLES.TEACHER, ROLES.RESIDENTIAL_STAFF, ROLES.STUDENT];
@@ -42,19 +41,18 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     });
     if (!doc) return NextResponse.json({ error: 'Document not found.' }, { status: 404 });
 
-    try {
-      const buf = await fs.readFile(doc.fileUrl);
-      const disposition = inline ? 'inline' : 'attachment';
-      return new NextResponse(new Uint8Array(buf), {
-        headers: {
-          'Content-Type': doc.mimeType || 'application/octet-stream',
-          'Content-Disposition': `${disposition}; filename="${encodeURIComponent(doc.fileName)}"`,
-          'Content-Length': String(buf.length),
-        },
-      });
-    } catch {
-      return NextResponse.json({ error: 'Stored document file is unavailable on disk.' }, { status: 404 });
+    const buf = await readStoredFile(doc.fileUrl);
+    if (!buf) {
+      return NextResponse.json({ error: 'Stored document file is unavailable.' }, { status: 404 });
     }
+    const disposition = inline ? 'inline' : 'attachment';
+    return new NextResponse(new Uint8Array(buf), {
+      headers: {
+        'Content-Type': doc.mimeType || 'application/octet-stream',
+        'Content-Disposition': `${disposition}; filename="${encodeURIComponent(doc.fileName)}"`,
+        'Content-Length': String(buf.length),
+      },
+    });
   }
 
   const documents = await prisma.studentDocument.findMany({
@@ -103,11 +101,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
 
     const bytes = Buffer.from(await file.arrayBuffer());
-    const uploadDir = path.join(process.cwd(), 'uploads', 'students', id);
-    await fs.mkdir(uploadDir, { recursive: true });
-    const safeFileName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-    const savedPath = path.join(uploadDir, safeFileName);
-    await fs.writeFile(savedPath, bytes);
+    const savedPath = await storeUploadedFile(bytes, file.type || 'application/octet-stream', `students/${id}`, file.name);
 
     const existingSameType = await prisma.studentDocument.count({
       where: { studentId: id, docType: validType },

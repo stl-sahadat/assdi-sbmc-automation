@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { hashPassword, requireRole, ROLES } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
+import { storeUploadedFile } from '@/lib/file-store';
 import * as XLSX from 'xlsx';
 import path from 'path';
-import fs from 'fs/promises';
 
 function detectTargetModule(headers: string[], rawText: string): string {
   const joined = (headers.join(' ') + ' ' + rawText).toLowerCase();
@@ -153,11 +153,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `Unsupported file type: .${ext}` }, { status: 400 });
       }
 
-      const safeName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-      const uploadDir = path.join(process.cwd(), 'uploads', 'documents');
-      await fs.mkdir(uploadDir, { recursive: true });
-      const storedPath = path.join(uploadDir, safeName);
-      await fs.writeFile(storedPath, buffer);
+      const storedPath = await storeUploadedFile(buffer, file.type || 'application/octet-stream', 'documents', file.name);
 
       let headers: string[] = [];
       let rows: Record<string, any>[] = [];

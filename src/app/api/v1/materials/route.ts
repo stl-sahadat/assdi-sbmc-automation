@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireRole, ROLES } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
+import { readStoredFile, storeUploadedFile } from '@/lib/file-store';
 import path from 'path';
-import fs from 'fs/promises';
 
 export async function GET(req: NextRequest) {
   const { user, error } = await requireRole(req, [
@@ -23,24 +23,22 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'You do not have permission to download this material.' }, { status: 403 });
     }
 
-    try {
-      const fileBuffer = await fs.readFile(mat.fileUrl);
+    const fileBuffer = await readStoredFile(mat.fileUrl);
+    if (fileBuffer) {
       return new NextResponse(new Uint8Array(fileBuffer), {
         headers: {
           'Content-Type': mat.mimeType || 'application/octet-stream',
           'Content-Disposition': `attachment; filename="${mat.fileName}"`,
         },
       });
-    } catch {
-      // Fallback generated text/pdf placeholder if sample seeded material
-      const content = `ASSDI SBMC Study Material\nTitle: ${mat.title}\nFile: ${mat.fileName}\nLevel: ${mat.level}\n`;
-      return new NextResponse(content, {
-        headers: {
-          'Content-Type': 'text/plain; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${mat.fileName.replace(/\.[^.]+$/, '.txt')}"`,
-        },
-      });
     }
+    const content = `ASSDI SBMC Study Material\nTitle: ${mat.title}\nFile: ${mat.fileName}\nLevel: ${mat.level}\n`;
+    return new NextResponse(content, {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${mat.fileName.replace(/\.[^.]+$/, '.txt')}"`,
+      },
+    });
   }
 
   let teacherSubjectIds: string[] = [];
@@ -114,10 +112,7 @@ export async function POST(req: NextRequest) {
 
       const buffer = Buffer.from(await file.arrayBuffer());
       const ext = path.extname(file.name).toLowerCase().replace('.', '').toUpperCase() || 'FILE';
-      const dir = path.join(process.cwd(), 'uploads', 'materials');
-      await fs.mkdir(dir, { recursive: true });
-      const storedPath = path.join(dir, `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`);
-      await fs.writeFile(storedPath, buffer);
+      const storedPath = await storeUploadedFile(buffer, file.type || 'application/octet-stream', 'materials', file.name);
 
       const mat = await prisma.studyMaterial.create({
         data: {
