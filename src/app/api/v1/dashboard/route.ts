@@ -353,6 +353,21 @@ export async function GET(req: NextRequest) {
 
   const sessionBatchScope = hasBatchScope ? { batchId: { in: scopedBatchIds } } : {};
 
+  let teacherScopeSubjectIds: string[] = [];
+  if (user.role === 'TEACHER') {
+    const [tAssigns, tSessions] = await Promise.all([
+      prisma.teacherAssignment.findMany({ where: { teacherUserId: user.id }, select: { subjectId: true } }),
+      prisma.classSession.findMany({ where: { teacherUserId: user.id }, select: { subjectId: true } }),
+    ]);
+    teacherScopeSubjectIds = Array.from(new Set([...tAssigns, ...tSessions].map((x) => x.subjectId)));
+  }
+  const teacherQuestionScope =
+    user.role === 'TEACHER'
+      ? teacherScopeSubjectIds.length > 0
+        ? { OR: [{ assignedTeacherId: user.id }, { assignedTeacherId: null, subjectId: { in: teacherScopeSubjectIds } }] }
+        : { assignedTeacherId: user.id }
+      : {};
+
   const [
     totalStudents,
     totalTeachers,
@@ -391,6 +406,7 @@ export async function GET(req: NextRequest) {
         classStatus: { not: 'CANCELLED' },
         ...sessionBatchScope,
         ...(prismaDateFilter ? { sessionDate: prismaDateFilter } : {}),
+        ...(user.role === 'TEACHER' ? { teacherUserId: user.id } : {}),
       },
     }),
     prisma.classSession.count({
@@ -398,6 +414,7 @@ export async function GET(req: NextRequest) {
         classStatus: 'COMPLETED',
         ...sessionBatchScope,
         ...(prismaDateFilter ? { sessionDate: prismaDateFilter } : {}),
+        ...(user.role === 'TEACHER' ? { teacherUserId: user.id } : {}),
       },
     }),
     prisma.classSession.count({
@@ -419,7 +436,7 @@ export async function GET(req: NextRequest) {
         status: { in: ['SUBMITTED', 'AWAITING_TEACHER', 'FOLLOW_UP_REQUIRED', 'REOPENED'] },
         student: studentWhere,
         ...(prismaDateFilter ? { createdAt: prismaDateFilter } : {}),
-        ...(user.role === 'TEACHER' ? { assignedTeacherId: user.id } : {}),
+        ...teacherQuestionScope,
       },
     }),
     prisma.studentQuestion.count({
@@ -427,7 +444,7 @@ export async function GET(req: NextRequest) {
         status: { in: ['SUBMITTED', 'AWAITING_TEACHER', 'REOPENED'] },
         createdAt: prismaDateFilter || { lt: overdueCutoff },
         student: studentWhere,
-        ...(user.role === 'TEACHER' ? { assignedTeacherId: user.id } : {}),
+        ...teacherQuestionScope,
       },
     }),
     prisma.studentQuestion.count({
@@ -435,7 +452,7 @@ export async function GET(req: NextRequest) {
         status: { in: ['ANSWERED', 'RESOLVED'] },
         student: studentWhere,
         ...(prismaDateFilter ? { createdAt: prismaDateFilter } : {}),
-        ...(user.role === 'TEACHER' ? { assignedTeacherId: user.id } : {}),
+        ...teacherQuestionScope,
       },
     }),
     prisma.subjectUnderstandingRecord.findMany({
@@ -663,7 +680,7 @@ export async function GET(req: NextRequest) {
               },
             }),
             prisma.studentQuestion.findMany({
-              where: { assignedTeacherId: user.id },
+              where: teacherQuestionScope,
               select: { subjectId: true, status: true, unclearPart: true, subject: { select: { name: true, nameBn: true } } },
               orderBy: { createdAt: 'desc' },
               take: 100,
@@ -745,7 +762,16 @@ export async function GET(req: NextRequest) {
                 ...(assignedBatchIds.length > 0 ? { batchId: { in: assignedBatchIds } } : {}),
               },
             }),
-            prisma.assignment.count({ where: { createdById: user.id } }),
+            prisma.assignment.count({
+              where: {
+                OR: [
+                  { createdById: user.id },
+                  ...(assignedBatchIds.length > 0 && assignedSubjectIds.size > 0
+                    ? [{ batchId: { in: assignedBatchIds }, subjectId: { in: Array.from(assignedSubjectIds) } }]
+                    : []),
+                ],
+              },
+            }),
           ]);
           const teacherSubjectSummaries = allSubjects.map((sub) => {
             const subUnderstandings = batchScopedUnderstandings.filter((u) => u.subjectId === sub.id);
