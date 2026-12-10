@@ -63,7 +63,7 @@ interface OpenBatch {
 export default function LoginPage() {
   const router = useRouter();
   const { isBangla, toggleLang } = useLanguage();
-  const { refreshUser } = useAuth();
+  const { refreshUser, setSessionUser } = useAuth();
 
   const [cardView, setCardView] = useState<CardView>('LOGIN');
   const [selectedPanel, setSelectedPanel] = useState<PanelKey>('STUDENT');
@@ -117,7 +117,9 @@ export default function LoginPage() {
         toast.error(data.error || (isBangla ? 'নাম্বার বা পাসওয়ার্ড সঠিক নয়।' : 'Invalid phone number or password.'));
         return;
       }
-      await refreshUser();
+      if (data.user) {
+        setSessionUser(data.user);
+      }
       toast.success(isBangla ? 'সফলভাবে লগইন হয়েছে।' : 'Signed in successfully.');
       router.push(data.redirectPath || '/admin');
     } catch {

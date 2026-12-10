@@ -329,6 +329,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }, [teacherMenuOpen]);
 
   useEffect(() => {
+    if (!loading && !user) {
+      router.replace('/login');
+    }
+  }, [loading, user, router]);
+
+  useEffect(() => {
     if (!user) return;
     fetch('/api/v1/features', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
@@ -533,40 +539,21 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  if (loading) {
+  if (loading || !user) {
     return (
       <div className="min-h-screen relative bg-[#F4FAF6] dark:bg-[#07131d] flex items-center justify-center">
         <AsSunnahBrandBackground />
         <div className="relative z-10 flex flex-col items-center gap-3 glass-3d-bento px-8 py-6 rounded-3xl">
           <div className="w-10 h-10 rounded-full border-4 border-emerald-200 border-t-[#13884D] animate-spin" />
           <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-            {isBangla ? 'SBMC সিস্টেম লোড হচ্ছে...' : 'Loading SBMC System...'}
+            {loading
+              ? isBangla
+                ? 'SBMC সিস্টেম লোড হচ্ছে...'
+                : 'Loading SBMC System...'
+              : isBangla
+              ? 'লগইন পেজে নিয়ে যাওয়া হচ্ছে...'
+              : 'Redirecting to login...'}
           </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <div className="min-h-screen relative bg-[#F4FAF6] dark:bg-[#07131d] flex items-center justify-center p-6">
-        <AsSunnahBrandBackground />
-        <div className="relative z-10 glass-3d-bento rounded-3xl p-8 max-w-md w-full text-center space-y-4">
-          <div className="flex justify-center">
-            <Iconly3DShield size={48} />
-          </div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-            {isBangla ? 'সেশন পাওয়া যায়নি' : 'Authentication Required'}
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            {isBangla ? 'অনুগ্রহ করে আপনার নাম্বার ও পাসওয়ার্ড দিয়ে লগইন করুন।' : 'Please sign in with your authorized SBMC account.'}
-          </p>
-          <Link
-            href="/login"
-            className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#0B4D2C] to-[#13884D] text-white text-sm font-bold hover:opacity-95 transition shadow-md"
-          >
-            {isBangla ? 'লগইন পেজে যান' : 'Go to Login'}
-          </Link>
         </div>
       </div>
     );
