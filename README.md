@@ -4,14 +4,23 @@ Enterprise-grade academic, residential, attendance, assessment, and administrati
 
 ---
 
+## User Documentation
+
+| Document | Description |
+| :--- | :--- |
+| [Complete User Manual with Screenshots (PDF)](./docs/SBMC_User_Manual_With_Screenshots.pdf) | Full-page screenshots and Bangla + English step-by-step usage instructions for all 47 pages across Admin, Coordinator, Teacher, Student, and Residential portals |
+| [User Guide (Markdown)](./docs/USER_GUIDE.md) | Quick-reference role directory, demo credentials, portal route map, and daily operational workflows |
+
+---
+
 ## Technical Documentation Index
 
 | Document | Responsibility |
 | :--- | :--- |
 | [AI Developer Guide](./docs/AI_DEVELOPER_GUIDE.md) | Stakeholder rules, architecture map, coding standards, and session bootstrap instructions |
 | [Architecture Specification](./docs/ARCHITECTURE.md) | Next.js App Router portals, API layers, UI design system, and component hierarchy |
-| [Database Schema](./docs/DATABASE_SCHEMA.md) | PostgreSQL 19 + Prisma ORM schema, core entities, attendance blocking, and 80/20 grading |
-| [Deployment Guide](./docs/DEPLOYMENT_GUIDE.md) | Environment configuration, PostgreSQL setup, production build, and zero-downtime ops |
+| [Database Schema](./docs/DATABASE_SCHEMA.md) | SQLite / Cloudflare D1 + Prisma ORM schema, core entities, attendance blocking, and 80/20 grading |
+| [Deployment Guide](./docs/DEPLOYMENT_GUIDE.md) | Environment configuration, database setup, production build, and zero-downtime ops |
 | [Security Specifications](./docs/SECURITY_SPECS.md) | RBAC, HS256 JWT HTTP-only cookies, HMAC-signed rotating QR tokens, and audit logging |
 
 ---
