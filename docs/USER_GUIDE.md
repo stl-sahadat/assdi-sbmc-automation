@@ -5,17 +5,17 @@
 
 ---
 
-## 1. Portal Entry & Demo Credentials
+## 1. Portal Entry & Role Directory
 
-Open `/login` in your browser. After signing in, the system automatically redirects you to your role's portal:
+Open `/login` in your browser. After signing in with your assigned account, the system automatically redirects you to your role's portal. Login credentials are provisioned privately by the institute administrator and are not published in this repository.
 
-| Role | Entry Route | Demo Login ID | Demo Password | Primary Responsibilities |
-| :--- | :--- | :--- | :--- | :--- |
-| **Super Admin / Admin** | `/admin` | `admin01` / `superadmin01` | `AdminPass2026!` | Full system command, batches, users, routines, exams, notices, reports, residential |
-| **Coordinator** | `/coordinator` | `coord01` | `CoordPass2026!` | Academic coordination, routine approval, attendance, feedback, leave, and reports |
-| **Teacher** | `/teacher` | `teacher_msoffice` | `TeacherPass2026!` | Class sessions, rotating QR attendance, assignments, 20% exam marks, Q&A, materials |
-| **Student** | `/student` | `STD-2026-042-001` | `StudentPass2026!` | Routine, QR attendance scan, assignments, exams, resources, Q&A, progress, leave |
-| **Residential Staff** | `/residential` | `resstaff01` | `ResidentialPass2026!` | Hostel seat map, night roll call, course-end clearance, maintenance tickets |
+| Role | Entry Route | Primary Responsibilities |
+| :--- | :--- | :--- |
+| **Super Admin / Admin** | `/admin` | Full system command, batches, users, routines, exams, notices, reports, residential |
+| **Coordinator** | `/coordinator` | Academic coordination, routine approval, attendance, feedback, leave, and reports |
+| **Teacher** | `/teacher` | Class sessions, rotating QR attendance, assignments, 20% exam marks, Q&A, materials |
+| **Student** | `/student` | Routine, QR attendance scan, assignments, exams, resources, Q&A, progress, leave |
+| **Residential Staff** | `/residential` | Hostel seat map, night roll call, course-end clearance, maintenance tickets |
 
 ---
 
