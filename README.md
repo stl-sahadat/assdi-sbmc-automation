@@ -9,7 +9,7 @@ Enterprise-grade academic, residential, attendance, assessment, and administrati
 | Document | Description |
 | :--- | :--- |
 | [Complete User Manual with Screenshots (PDF)](./docs/SBMC_User_Manual_With_Screenshots.pdf) | Full-page screenshots and Bangla + English step-by-step usage instructions for all 47 pages across Admin, Coordinator, Teacher, Student, and Residential portals |
-| [User Guide (Markdown)](./docs/USER_GUIDE.md) | Quick-reference role directory, demo credentials, portal route map, and daily operational workflows |
+| [User Guide (Markdown)](./docs/USER_GUIDE.md) | Quick-reference role directory, portal route map, and daily operational workflows |
 
 ---
 
